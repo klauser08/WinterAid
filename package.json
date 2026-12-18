@@ -1,0 +1,40 @@
+{
+  "name": "winteraid",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.ts",
+    "demo:audit": "node audit.ts",
+    "demo:seed": "node server.ts seed",
+    "demo:race": "vitest run tests/http.test.ts -t \"race 20\" --reporter=verbose --silent=false",
+    "test": "vitest run",
+    "test:integration": "vitest run tests/http.test.ts",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc",
+    "lint": "eslint .",
+    "build": "node build.ts",
+    "infra:validate": "node validate.ts",
+    "verify": "node verify.ts",
+    "cloud:smoke": "node cloud.ts smoke",
+    "cloud:seed": "node cloud.ts seed",
+    "cloud:test": "node cloud.ts test"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1193.0",
+    "@aws-sdk/lib-dynamodb": "^3.1193.0",
+    "@aws-sdk/util-dynamodb": "^3.996.11",
+    "oidc-client-ts": "^3.5.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
+  }
+}

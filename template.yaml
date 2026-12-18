@@ -1,0 +1,133 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Parameters:
+  Origin:
+    Type: String
+    AllowedPattern: 'https://[a-z0-9.-]+'
+  Network:
+    Type: String
+    AllowedPattern: '[a-z0-9-]{4,40}'
+  Domain:
+    Type: String
+    AllowedPattern: '[a-z0-9-]{6,50}'
+Resources:
+  Ledger:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: PK, AttributeType: S}
+        - {AttributeName: SK, AttributeType: S}
+      KeySchema:
+        - {AttributeName: PK, KeyType: HASH}
+        - {AttributeName: SK, KeyType: RANGE}
+  Pool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      AdminCreateUserConfig: {AllowAdminCreateUserOnly: true}
+  Login:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: {Ref: Domain}
+      UserPoolId: {Ref: Pool}
+  Client:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: {Ref: Pool}
+      GenerateSecret: false
+      SupportedIdentityProviders: [COGNITO]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid]
+      CallbackURLs: [{'Fn::Sub': '${Origin}/'}]
+      LogoutURLs: [{'Fn::Sub': '${Origin}/'}]
+  Gateway:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 30
+        ThrottlingRateLimit: 12
+      CorsConfiguration:
+        AllowOrigins: [{Ref: Origin}]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [Authorization, Content-Type, Idempotency-Key]
+      Auth:
+        DefaultAuthorizer: PoolJWT
+        Authorizers:
+          PoolJWT:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: {'Fn::GetAtt': [Pool, ProviderURL]}
+              audience: [{Ref: Client}]
+            AuthorizationScopes: [openid]
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: {'Fn::Sub': '/aws/lambda/${AWS::StackName}-api'}
+      RetentionInDays: 7
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: WinterLedgerAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ['dynamodb:GetItem','dynamodb:Query','dynamodb:PutItem']
+                Resource: {'Fn::GetAtt': [Ledger, Arn]}
+              - Effect: Allow
+                Action: ['logs:CreateLogStream','logs:PutLogEvents']
+                Resource: {'Fn::GetAtt': [Logs, Arn]}
+  Api:
+    Type: AWS::Serverless::Function
+    DependsOn: Logs
+    Properties:
+      FunctionName: {'Fn::Sub': '${AWS::StackName}-api'}
+      Runtime: nodejs24.x
+      CodeUri: dist/api/
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 15
+      Environment:
+        Variables:
+          TABLE: {Ref: Ledger}
+          NETWORK: {Ref: Network}
+          CLIENT: {Ref: Client}
+          ISSUER: {'Fn::GetAtt': [Pool, ProviderURL]}
+      Role: {'Fn::GetAtt': [FunctionRole, Arn]}
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: {Ref: Gateway}
+            Method: GET
+            Path: /api/v1/health
+            Auth: {Authorizer: NONE}
+        Requests:
+          Type: HttpApi
+          Properties:
+            ApiId: {Ref: Gateway}
+            Method: ANY
+            Path: '/api/v1/items/{proxy+}'
+Outputs:
+  Endpoint:
+    Value: {'Fn::Sub': 'https://${Gateway}.execute-api.${AWS::Region}.amazonaws.com'}
+  Authority:
+    Value: {'Fn::GetAtt': [Pool, ProviderURL]}
+  PoolId:
+    Value: {Ref: Pool}
+  ClientId:
+    Value: {Ref: Client}
+  Hosted:
+    Value: {'Fn::Sub': 'https://${Domain}.auth.${AWS::Region}.amazoncognito.com'}
+  Table:
+    Value: {Ref: Ledger}

@@ -1,0 +1,13 @@
+work/
+outputs/
+node_modules/
+dist/
+.aws-sam/
+.env*
+!.env.example
+*.db*
+test-results/
+playwright-report/
+*.zip
+*.pem
+*.log
